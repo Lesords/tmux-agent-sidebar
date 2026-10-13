@@ -20,6 +20,20 @@ pub(in crate::cli::hook) fn on_notification(
     if meta_only {
         return 0;
     }
+    // Terminal permission notifications fire ~6s after the dialog appears,
+    // with the timer deferred (not cancelled) by each keystroke — so one can
+    // land AFTER the user answered and the pane went back to running.
+    // Writing waiting then parks a stale WAIT (and re-pops the persistent
+    // notification) until the next tool event — minutes away when the
+    // granted command is long. A notification arriving while the pane is
+    // running and no dialog is on screen is stale: drop it. Live dialogs
+    // were already promoted instantly by PermissionRequest (tool dialogs)
+    // or stay visible on screen for this check (non-tool dialogs).
+    if tmux::get_pane_option_value(pane, tmux::PANE_STATUS) == "running"
+        && !crate::state::dialog_watch::pane_shows_dialog(pane)
+    {
+        return 0;
+    }
     let bg_shell_live = !tmux::get_pane_option_value(pane, tmux::PANE_BG_CMD).is_empty();
     set_status(
         pane,
@@ -425,6 +439,93 @@ mod tests {
         assert_eq!(
             tmux::test_mock::get(pane, tmux::PANE_STATUS).as_deref(),
             Some("waiting")
+        );
+    }
+
+    // ─── on_notification staleness guard ─────────────────────────────
+    //
+    // Under the test mock, pane_shows_dialog's capture-pane always fails
+    // for the fake pane id and reports "no dialog" — which is exactly the
+    // stale-notification shape the guard must drop. The dialog-visible
+    // branch (notification kept while a dialog is painted) is covered by
+    // the end-to-end scratch test, not reproducible here.
+
+    fn notification_ctx() -> AgentContext<'static> {
+        AgentContext {
+            agent: "claude",
+            cwd: "/repo",
+            permission_mode: "default",
+            worktree: &None,
+            session_id: &None,
+        }
+    }
+
+    fn disabled_notifications() -> desktop_notification::DesktopNotificationSettings {
+        desktop_notification::DesktopNotificationSettings {
+            enabled: false,
+            events: Default::default(),
+        }
+    }
+
+    #[test]
+    fn on_notification_dropped_when_running_and_no_dialog() {
+        let _guard = tmux::test_mock::install();
+        let pane = "%NOTIF_STALE";
+        tmux::test_mock::set(pane, tmux::PANE_STATUS, "running");
+        let exit = on_notification(
+            pane,
+            &notification_ctx(),
+            "permission_prompt",
+            false,
+            &disabled_notifications(),
+        );
+        assert_eq!(exit, 0);
+        assert_eq!(
+            tmux::test_mock::get(pane, tmux::PANE_STATUS).as_deref(),
+            Some("running"),
+            "stale notification must not flip a running pane back to waiting"
+        );
+        assert!(!tmux::test_mock::contains(pane, tmux::PANE_ATTENTION));
+        assert!(!tmux::test_mock::contains(pane, tmux::PANE_WAIT_REASON));
+    }
+
+    #[test]
+    fn on_notification_kept_when_pane_not_running() {
+        let _guard = tmux::test_mock::install();
+        let pane = "%NOTIF_IDLE";
+        tmux::test_mock::set(pane, tmux::PANE_STATUS, "idle");
+        on_notification(
+            pane,
+            &notification_ctx(),
+            "permission_prompt",
+            false,
+            &disabled_notifications(),
+        );
+        assert_eq!(
+            tmux::test_mock::get(pane, tmux::PANE_STATUS).as_deref(),
+            Some("waiting")
+        );
+    }
+
+    #[test]
+    fn on_notification_kept_when_already_waiting() {
+        let _guard = tmux::test_mock::install();
+        let pane = "%NOTIF_WAITING";
+        tmux::test_mock::set(pane, tmux::PANE_STATUS, "waiting");
+        on_notification(
+            pane,
+            &notification_ctx(),
+            "permission_prompt",
+            false,
+            &disabled_notifications(),
+        );
+        assert_eq!(
+            tmux::test_mock::get(pane, tmux::PANE_STATUS).as_deref(),
+            Some("waiting")
+        );
+        assert_eq!(
+            tmux::test_mock::get(pane, tmux::PANE_WAIT_REASON).as_deref(),
+            Some("permission_prompt")
         );
     }
 }

@@ -4,7 +4,9 @@ use crate::ui::colors::ColorTheme;
 use crate::ui::icons::StatusIcons;
 
 mod activity;
-mod dialog_watch;
+// pub(crate): the hook CLI's on_notification staleness guard reuses
+// pane_shows_dialog to detect already-answered permission dialogs.
+pub(crate) mod dialog_watch;
 mod filter;
 mod focus;
 mod global;
