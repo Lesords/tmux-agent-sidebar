@@ -712,6 +712,50 @@ fn permission_denied_event() {
 }
 
 #[test]
+fn permission_request_event() {
+    let adapter = ClaudeAdapter;
+    let input = json!({
+        "cwd": "/tmp",
+        "permission_mode": "default",
+        "tool_name": "Bash",
+        "tool_input": {"command": "ls"},
+        "session_id": "sess-1",
+    });
+    let event = adapter.parse("permission-request", &input).unwrap();
+    assert_eq!(
+        event,
+        AgentEvent::PermissionRequest {
+            agent: "claude".into(),
+            cwd: "/tmp".into(),
+            permission_mode: "default".into(),
+            tool_name: "Bash".into(),
+            worktree: None,
+            agent_id: None,
+            session_id: Some("sess-1".into()),
+        }
+    );
+}
+
+#[test]
+fn permission_request_minimal_payload() {
+    // Drift harness feeds {} for unknown kinds; parse must still accept.
+    let adapter = ClaudeAdapter;
+    let event = adapter.parse("permission-request", &json!({})).unwrap();
+    assert_eq!(
+        event,
+        AgentEvent::PermissionRequest {
+            agent: "claude".into(),
+            cwd: String::new(),
+            permission_mode: String::new(),
+            tool_name: String::new(),
+            worktree: None,
+            agent_id: None,
+            session_id: None,
+        }
+    );
+}
+
+#[test]
 fn cwd_changed_event() {
     let adapter = ClaudeAdapter;
     let input = json!({"cwd": "/new/path"});

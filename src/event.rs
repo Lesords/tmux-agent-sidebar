@@ -97,6 +97,15 @@ pub enum AgentEvent {
         agent_id: Option<String>,
         session_id: Option<String>,
     },
+    PermissionRequest {
+        agent: String,
+        cwd: String,
+        permission_mode: String,
+        tool_name: String,
+        worktree: Option<WorktreeInfo>,
+        agent_id: Option<String>,
+        session_id: Option<String>,
+    },
     CwdChanged {
         cwd: String,
         worktree: Option<WorktreeInfo>,
@@ -136,6 +145,7 @@ impl AgentEvent {
             Self::SubagentStop { .. } => AgentEventKind::SubagentStop,
             Self::ActivityLog { .. } => AgentEventKind::ActivityLog,
             Self::PermissionDenied { .. } => AgentEventKind::PermissionDenied,
+            Self::PermissionRequest { .. } => AgentEventKind::PermissionRequest,
             Self::CwdChanged { .. } => AgentEventKind::CwdChanged,
             Self::TaskCreated { .. } => AgentEventKind::TaskCreated,
             Self::TaskCompleted { .. } => AgentEventKind::TaskCompleted,
@@ -158,6 +168,7 @@ impl AgentEvent {
             | Self::Stop { session_id, .. }
             | Self::StopFailure { session_id, .. }
             | Self::PermissionDenied { session_id, .. }
+            | Self::PermissionRequest { session_id, .. }
             | Self::CwdChanged { session_id, .. } => session_id.as_deref(),
             _ => None,
         }

@@ -172,6 +172,23 @@ fn handle_event(pane: &str, agent_name: &str, event: AgentEvent) -> i32 {
                 &notifications,
             )
         }
+        AgentEvent::PermissionRequest {
+            agent,
+            cwd,
+            permission_mode,
+            tool_name,
+            worktree,
+            session_id,
+            ..
+        } => {
+            let notifications = notification_settings();
+            handlers::on_permission_request(
+                pane,
+                &context::make_ctx(&agent, &cwd, &permission_mode, &worktree, &session_id),
+                &tool_name,
+                &notifications,
+            )
+        }
         AgentEvent::CwdChanged {
             cwd,
             worktree,

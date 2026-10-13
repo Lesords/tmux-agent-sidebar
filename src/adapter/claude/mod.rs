@@ -92,6 +92,11 @@ impl ClaudeAdapter {
             kind: AgentEventKind::PermissionDenied,
         },
         HookRegistration {
+            trigger: "PermissionRequest",
+            matcher: None,
+            kind: AgentEventKind::PermissionRequest,
+        },
+        HookRegistration {
             trigger: "CwdChanged",
             matcher: None,
             kind: AgentEventKind::CwdChanged,
@@ -216,6 +221,19 @@ impl EventAdapter for ClaudeAdapter {
                 agent: CLAUDE_AGENT.into(),
                 cwd: json_str(input, "cwd").into(),
                 permission_mode: json_str(input, "permission_mode").into(),
+                worktree: parse_worktree(input),
+                agent_id: optional_str(input, "agent_id"),
+                session_id: optional_str(input, "session_id"),
+            }),
+            // Claude Code v2.0.45+. Fires the moment a permission dialog is
+            // requested — unlike Notification(permission_prompt), which only
+            // fires after the prompt has sat unanswered ~6s. The hook stays
+            // read-only (no decision output), so the dialog proceeds.
+            "permission-request" => Some(AgentEvent::PermissionRequest {
+                agent: CLAUDE_AGENT.into(),
+                cwd: json_str(input, "cwd").into(),
+                permission_mode: json_str(input, "permission_mode").into(),
+                tool_name: json_str(input, "tool_name").into(),
                 worktree: parse_worktree(input),
                 agent_id: optional_str(input, "agent_id"),
                 session_id: optional_str(input, "session_id"),

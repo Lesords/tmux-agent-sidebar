@@ -70,6 +70,40 @@ pub(in crate::cli::hook) fn on_permission_denied(
     0
 }
 
+/// PermissionRequest: fires the moment Claude Code is about to show a
+/// permission dialog (v2.0.45+). The hook never outputs a decision, so the
+/// dialog still appears — this handler only mirrors it into the pane
+/// status ~6s before the Notification(permission_prompt) fallback lands.
+pub(in crate::cli::hook) fn on_permission_request(
+    pane: &str,
+    ctx: &AgentContext<'_>,
+    tool_name: &str,
+    notifications: &desktop_notification::DesktopNotificationSettings,
+) -> i32 {
+    set_agent_meta(pane, ctx);
+    set_status(pane, "waiting");
+    set_attention(pane, "notification");
+    tmux::set_pane_option(pane, tmux::PANE_WAIT_REASON, "permission");
+    let body = if tool_name.is_empty() {
+        "Permission required".to_string()
+    } else {
+        format!("Permission required: {tool_name}")
+    };
+    let _ = notify_lifecycle(
+        pane,
+        NotifyLabels::FromCtx(ctx),
+        notifications,
+        None,
+        NotifyPayload {
+            kind: DesktopNotificationKind::PermissionRequired,
+            event: desktop_notification::DesktopNotificationEvent::Notification,
+            fingerprint_suffix: "permission-request",
+            body: &body,
+        },
+    );
+    0
+}
+
 pub(in crate::cli::hook) fn on_teammate_idle(
     pane: &str,
     teammate_name: &str,
@@ -113,6 +147,41 @@ mod tests {
         assert_eq!(
             tmux::test_mock::get(pane, tmux::PANE_WAIT_REASON).as_deref(),
             Some("teammate_idle:alice:tokens_exhausted")
+        );
+    }
+
+    #[test]
+    fn on_permission_request_sets_waiting_with_permission_reason() {
+        let _guard = tmux::test_mock::install();
+        let pane = "%PERM_REQ";
+        let ctx = AgentContext {
+            agent: "claude",
+            cwd: "/repo",
+            permission_mode: "default",
+            worktree: &None,
+            session_id: &None,
+        };
+        let exit = on_permission_request(
+            pane,
+            &ctx,
+            "Bash",
+            &desktop_notification::DesktopNotificationSettings {
+                enabled: false,
+                events: Default::default(),
+            },
+        );
+        assert_eq!(exit, 0);
+        assert_eq!(
+            tmux::test_mock::get(pane, tmux::PANE_STATUS).as_deref(),
+            Some("waiting")
+        );
+        assert_eq!(
+            tmux::test_mock::get(pane, tmux::PANE_ATTENTION).as_deref(),
+            Some("notification")
+        );
+        assert_eq!(
+            tmux::test_mock::get(pane, tmux::PANE_WAIT_REASON).as_deref(),
+            Some("permission")
         );
     }
 

@@ -629,6 +629,12 @@ const EXPECTED_FULL_OUTPUT: &str = r#"{
           "trigger": "PermissionDenied"
         },
         {
+          "command": "bash /fake/hook.sh claude permission-request",
+          "event": "permission-request",
+          "matcher": null,
+          "trigger": "PermissionRequest"
+        },
+        {
           "command": "bash /fake/hook.sh claude cwd-changed",
           "event": "cwd-changed",
           "matcher": null,
@@ -706,6 +712,17 @@ const EXPECTED_FULL_OUTPUT: &str = r#"{
               "hooks": [
                 {
                   "command": "bash /fake/hook.sh claude permission-denied",
+                  "type": "command"
+                }
+              ],
+              "matcher": ""
+            }
+          ],
+          "PermissionRequest": [
+            {
+              "hooks": [
+                {
+                  "command": "bash /fake/hook.sh claude permission-request",
                   "type": "command"
                 }
               ],
