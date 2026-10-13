@@ -52,9 +52,9 @@ impl ClaudeAdapter {
     /// `AgentEventKind` the sidebar produces. Drift against `parse()` is
     /// caught by `hook_registrations_match_parse_arms` below.
     ///
-    /// Note: `PostToolUse` maps to `AgentEventKind::ActivityLog` — the only
-    /// entry where the upstream trigger and the internal kind have
-    /// different names.
+    /// Note: `PostToolUse` and `PreToolUse` map to
+    /// `AgentEventKind::ActivityLog` — the only entries where the upstream
+    /// trigger and the internal kind have different names.
     pub const HOOK_REGISTRATIONS: &'static [HookRegistration] = &[
         HookRegistration {
             trigger: "SessionStart",
@@ -108,6 +108,14 @@ impl ClaudeAdapter {
         },
         HookRegistration {
             trigger: "PostToolUse",
+            matcher: None,
+            kind: AgentEventKind::ActivityLog,
+        },
+        // 88ae1ee added this trigger to hooks/hooks.json but missed the
+        // table here, so the plugin_hooks drift test failed on a clean
+        // checkout. Both tool hooks share the activity-log event.
+        HookRegistration {
+            trigger: "PreToolUse",
             matcher: None,
             kind: AgentEventKind::ActivityLog,
         },

@@ -653,6 +653,12 @@ const EXPECTED_FULL_OUTPUT: &str = r#"{
           "trigger": "PostToolUse"
         },
         {
+          "command": "bash /fake/hook.sh claude activity-log",
+          "event": "activity-log",
+          "matcher": null,
+          "trigger": "PreToolUse"
+        },
+        {
           "command": "bash /fake/hook.sh claude task-created",
           "event": "task-created",
           "matcher": null,
@@ -707,6 +713,17 @@ const EXPECTED_FULL_OUTPUT: &str = r#"{
             }
           ],
           "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "command": "bash /fake/hook.sh claude activity-log",
+                  "type": "command"
+                }
+              ],
+              "matcher": ""
+            }
+          ],
+          "PreToolUse": [
             {
               "hooks": [
                 {
