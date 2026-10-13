@@ -59,6 +59,7 @@ pub(super) fn handle_activity_log(
         if current_status == "waiting" {
             tmux::unset_pane_option(pane, tmux::PANE_ATTENTION);
             tmux::unset_pane_option(pane, tmux::PANE_WAIT_REASON);
+            crate::desktop_notification::close_permission_notification(pane);
         }
         let existing_started = tmux::get_pane_option_value(pane, tmux::PANE_STARTED_AT);
         if existing_started.is_empty() {

@@ -40,6 +40,7 @@ pub(in crate::cli::hook) fn run_session_end_teardown(pane: &str) {
     set_attention(pane, "clear");
     clear_all_meta(pane);
     set_status(pane, "clear");
+    crate::desktop_notification::close_permission_notification(pane);
     let log_path = crate::activity::log_file_path(pane);
     let _ = std::fs::remove_file(log_path);
 }

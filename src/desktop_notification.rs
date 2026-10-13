@@ -182,7 +182,7 @@ pub fn notify_if_allowed(
         return false;
     }
 
-    match send_desktop_notification(title, body) {
+    match send_desktop_notification_for(pane_id, kind, title, body) {
         Ok(()) => {
             tmux::set_pane_option(pane_id, key, &encode_stamp(now, &normalized_fingerprint));
             true
@@ -232,6 +232,23 @@ fn normalize_fingerprint(value: &str) -> String {
     value.replace(['|', '\n', '\r'], " ")
 }
 
+/// Deterministic FNV-1a over pane id + kind salt. A stable per-(pane, kind)
+/// notification id lets one short-lived hook process post a notification and
+/// a *different* one close it later, with no server-issued id to store.
+fn stable_notification_id(pane_id: &str, kind: DesktopNotificationKind) -> u32 {
+    let salt: &[u8] = match kind {
+        DesktopNotificationKind::TaskCompleted => b"task-completed",
+        DesktopNotificationKind::TaskFailed => b"task-failed",
+        DesktopNotificationKind::PermissionRequired => b"permission-required",
+    };
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in pane_id.as_bytes().iter().chain(salt) {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    hash
+}
+
 fn send_desktop_notification(title: &str, body: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
@@ -274,6 +291,81 @@ fn send_desktop_notification(title: &str, body: &str) -> Result<(), String> {
         let _ = (title, body);
         Err("desktop notifications are not supported on this platform".into())
     }
+}
+
+/// Persistent variant for kinds whose lifetime tracks pane state: posted
+/// critical under the stable id (dunst keeps critical notifications on
+/// screen until dismissed) and closed by [`close_notification`] when the
+/// state resolves. Falls back to the plain one-shot path when dunstify is
+/// unavailable.
+fn send_desktop_notification_for(
+    pane_id: &str,
+    kind: DesktopNotificationKind,
+    title: &str,
+    body: &str,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if kind == DesktopNotificationKind::PermissionRequired {
+        // NB: dunstify's short options reject the attached-value form
+        // ("-r123" misparses), so -r and the id must be separate args.
+        let mut command = Command::new("dunstify");
+        command
+            .args([
+                "-a",
+                "tmux-agent-sidebar",
+                "-u",
+                "critical",
+                "-r",
+                &stable_notification_id(pane_id, kind).to_string(),
+                title,
+                body,
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        match run_notification_command(&mut command, "dunstify", DESKTOP_NOTIFICATION_TIMEOUT) {
+            Ok(()) => return Ok(()),
+            // dunstify not installed: fall through to the notify-send path.
+            Err(err) if err.starts_with("failed to spawn dunstify") => {}
+            Err(err) => return Err(err),
+        }
+    }
+    send_desktop_notification(title, body)
+}
+
+/// Close the persistent notification previously posted for (pane, kind).
+/// Best-effort: unknown ids and a missing dunstify are silently ignored.
+fn close_notification(pane_id: &str, kind: DesktopNotificationKind) {
+    #[cfg(target_os = "linux")]
+    {
+        let mut command = Command::new("dunstify");
+        command
+            .arg(format!("--close={}", stable_notification_id(pane_id, kind)))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let _ = run_notification_command(
+            &mut command,
+            "dunstify",
+            DESKTOP_NOTIFICATION_PROBE_TIMEOUT,
+        );
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (pane_id, kind);
+    }
+}
+
+/// Resolve the persistent permission notification when the pane leaves the
+/// waiting state: close it and drop the cooldown stamp so a fresh
+/// permission request in a later turn notifies again.
+pub fn close_permission_notification(pane_id: &str) {
+    if pane_id.is_empty() {
+        return;
+    }
+    close_notification(pane_id, DesktopNotificationKind::PermissionRequired);
+    tmux::unset_pane_option(
+        pane_id,
+        stamp_option_key(DesktopNotificationKind::PermissionRequired),
+    );
 }
 
 fn notification_backend_available() -> bool {
@@ -424,6 +516,23 @@ mod tests {
         assert_eq!(
             normalize_fingerprint("foo|bar\nbaz\rqux"),
             "foo bar baz qux"
+        );
+    }
+
+    #[test]
+    fn stable_notification_id_is_deterministic_and_scoped() {
+        let a = stable_notification_id("%5", DesktopNotificationKind::PermissionRequired);
+        assert_eq!(
+            a,
+            stable_notification_id("%5", DesktopNotificationKind::PermissionRequired)
+        );
+        assert_ne!(
+            a,
+            stable_notification_id("%6", DesktopNotificationKind::PermissionRequired)
+        );
+        assert_ne!(
+            a,
+            stable_notification_id("%5", DesktopNotificationKind::TaskCompleted)
         );
     }
 

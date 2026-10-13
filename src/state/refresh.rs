@@ -88,6 +88,9 @@ impl AppState {
         }
 
         let _ = std::fs::remove_file(activity::log_file_path(pane_id));
+        // A pane torn down while still waiting would otherwise leave its
+        // persistent desktop notification orphaned on screen.
+        crate::desktop_notification::close_permission_notification(pane_id);
     }
 
     fn filter_sessions_to_live_agent_panes(

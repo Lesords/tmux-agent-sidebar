@@ -24,6 +24,10 @@ pub(in crate::cli::hook) fn on_user_prompt_submit(
     set_attention(pane, "clear");
     set_status(pane, "running");
     set_notification_run_id(pane);
+    // A new user prompt resolves any pending permission wait (e.g. the
+    // "deny and tell Claude what to do differently" dialog path submits
+    // feedback as a prompt). Best-effort no-op when nothing is open.
+    crate::desktop_notification::close_permission_notification(pane);
     if !prompt.is_empty() && !is_system_message(prompt) {
         let p = sanitize_tmux_value(prompt);
         tmux::set_pane_option(pane, tmux::PANE_PROMPT, &p);
@@ -62,6 +66,8 @@ pub(in crate::cli::hook) fn on_stop(
     }
     mark_task_reset(pane);
     set_status(pane, resolve_stop_status(bg_shell_live));
+    // A turn can end straight out of a denied permission; the wait is over.
+    crate::desktop_notification::close_permission_notification(pane);
 
     if !bg_shell_live {
         let run_id = notification_run_id(pane);
@@ -105,6 +111,7 @@ pub(in crate::cli::hook) fn on_stop_failure(
     set_attention(pane, "clear");
     clear_run_state(pane);
     mark_task_reset(pane);
+    crate::desktop_notification::close_permission_notification(pane);
     if !error.is_empty() {
         tmux::set_pane_option(pane, tmux::PANE_WAIT_REASON, error);
     }
