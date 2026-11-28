@@ -8,12 +8,18 @@
 
 use crate::tmux;
 
-/// Live confirm-hint shapes observed on real dialogs: tool permission
-/// "Esc to cancel · Tab to amend", notice types "Enter to confirm ·
-/// Esc to cancel", banner "y to continue · n to cancel". A hint alone is
-/// not enough — a numbered option (or the y/n pair) must share the same
-/// bottom window so quoted transcript text cannot trip the classifier.
+/// A pending dialog is the bottom-most UI: the confirm footer ("Esc to
+/// cancel" … "y to continue · n to cancel") must be the LAST non-empty
+/// line, with numbered options above it. Footer text mid-screen is a
+/// quoted transcript echo, not a live dialog.
 pub(crate) fn screen_shows_dialog(bottom: &str) -> bool {
+    let last = bottom.lines().filter(|l| !l.trim().is_empty()).last();
+    let Some(last) = last else { return false };
+    let footer_last = last.contains("Esc to cancel") || last.contains("Enter to confirm")
+        || (last.contains("y to continue") && last.contains("n to cancel"));
+    if !footer_last {
+        return false;
+    }
     let numbered = bottom.lines().any(|l| {
         let t = l.trim_start_matches([' ', '❯', '>']);
         let mut cs = t.chars();
@@ -21,8 +27,7 @@ pub(crate) fn screen_shows_dialog(bottom: &str) -> bool {
             && matches!(cs.next(), Some('.' | ')'))
             && cs.next().map_or(false, |c| c == ' ')
     });
-    let yn = bottom.contains("y to continue") && bottom.contains("n to cancel");
-    ((bottom.contains("Esc to cancel") || bottom.contains("Enter to confirm")) && numbered) || yn
+    numbered || last.contains("y to continue")
 }
 
 /// Bottom ~10 rendered lines of the pane — the only place a LIVE dialog
@@ -91,5 +96,29 @@ mod tests {
  another plain line
 ";
         assert!(!screen_shows_dialog(bottom));
+    }
+
+    #[test]
+    fn quoted_dialog_text_mid_screen_is_not_live() {
+        let bottom = "
+ ❯ 1. Yes
+   2. No
+ Esc to cancel · Tab to amend
+─ continuation of the transcript below the quote ─
+❯
+";
+        assert!(!screen_shows_dialog(bottom));
+    }
+
+    #[test]
+    fn queued_message_above_footer_is_still_live() {
+        let bottom = "
+❯ 可以，那就改成按行序来分配键位
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+ Esc to cancel · Tab to amend
+";
+        assert!(screen_shows_dialog(bottom));
     }
 }
